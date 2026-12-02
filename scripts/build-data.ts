@@ -1,9 +1,10 @@
 import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { buildingKey } from '../lib/building-key'
+import { diffSnapshots, type LogEntry } from '../lib/changelog'
 import { ringsFromNear } from '../lib/counts'
 import { haversine, nearestTown } from '../lib/geo'
 import { assignIds } from '../lib/ids'
@@ -92,13 +93,24 @@ async function main() {
   if (problems.length) throw new Error(`Sanity check failed:\n  ${problems.join('\n  ')}`)
   console.log('Sanity check passed')
 
-  // 7: outputs
+  // 7: outputs. First the change log: what changed since the last build (Reports page). My Maps keeps no edit
+  // history, so this comparison of builds is the only record; a build that changed nothing adds no entry.
+  const readJson = async <T,>(path: string, fallback: T): Promise<T> => (existsSync(path) ? JSON.parse(await readFile(path, 'utf8')) : fallback)
+  const previous = await readJson<Transformer[] | null>(`${OUT}/transformers.json`, null)
+  const log = await readJson<LogEntry[]>(`${OUT}/changelog.json`, [])
+  const builtAt = new Date().toISOString()
+  const changes = previous ? diffSnapshots(previous, transformers) : []
+  if (!previous || changes.length) {
+    log.push({ at: builtAt, total: transformers.length, changes })
+    await writeFile(`${OUT}/changelog.json`, JSON.stringify(log))
+    console.log(`Change log: ${changes.length} change${changes.length === 1 ? '' : 's'} since the last build`)
+  }
   await rm(`${OUT}/t`, { recursive: true, force: true })
   await mkdir(`${OUT}/t`, { recursive: true })
   for (const [i, t] of base.entries()) await writeFile(`${OUT}/t/${t.id}.json`, JSON.stringify(near[i]))
   await writeFile(`${OUT}/transformers.json`, JSON.stringify(transformers))
   const meta: Meta = {
-    builtAt: new Date().toISOString(),
+    builtAt,
     source: 'Google Open Buildings v3 + Microsoft Building Footprints, merged by VIDA (Sierra Leone)',
     transformerCount: transformers.length,
     buildingCount: unique.size,

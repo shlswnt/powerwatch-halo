@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cumulative, formatCount } from '@/lib/counts'
+import { UNMAPPED_SITES } from '@/lib/instrument'
 import { segments, total500, type SortKey } from '@/lib/list'
 import { BAND_COLORS } from '@/lib/map-style'
 import type { Settings } from '@/lib/settings'
@@ -22,6 +23,8 @@ interface Props {
   compare: boolean
   selected: string[]
   settings: Settings
+  /** Listing the Instrumentation Sites rather than every transformer. */
+  sites: boolean
   onQuery: (q: string) => void
   onSort: (s: SortKey) => void
   onClear: () => void
@@ -35,7 +38,7 @@ const SORTS: Record<SortKey, string> = { reach: 'Most buildings ≤500 m', near:
 const SORT_ICONS: Record<SortKey, LucideIcon> = { reach: ArrowDownWideNarrow, near: ArrowDownWideNarrow, name: ArrowDownAZ }
 
 /** Search, sort menu, the compare bar (while boxes are ticked) and the transformer rows with their band segment bars. */
-export function TransformerList({ list, town, query, sort, compare, selected, settings, onQuery, onSort, onClear, onPick, onToggle, onCsv }: Props) {
+export function TransformerList({ list, town, query, sort, compare, selected, settings, sites, onQuery, onSort, onClear, onPick, onToggle, onCsv }: Props) {
   const max = Math.max(1, ...list.map(total500))
   // Stable handlers (calling the latest props), so a selection change re-renders only the rows it touches, not all of
   // them: re-rendering every row stalled the map's flight and the details animations.
@@ -46,6 +49,9 @@ export function TransformerList({ list, town, query, sort, compare, selected, se
   // The bar shows the tick count; it keeps the last one while it slides closed, rather than flashing "0 selected".
   const [count, setCount] = useState(selected.length)
   if (compare && count !== selected.length) setCount(selected.length)
+  const noun = sites ? 'site' : 'transformer'
+  // Planned sites the map has no pin for yet, in the city being shown.
+  const unmapped = sites ? UNMAPPED_SITES.filter((s) => !town || s.startsWith(`${townById(town).name} ·`)) : []
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex gap-2">
@@ -62,7 +68,10 @@ export function TransformerList({ list, town, query, sort, compare, selected, se
       {/* The count on the left (on the search box's edge), the sort menu at the right end: its hover box ends on the
           same edge as the CSV button. The city is picked from the map. */}
       <div className="flex min-h-7 items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">{list.length.toLocaleString('en-US')} transformer{list.length === 1 ? '' : 's'}{town && ` in ${townById(town).name}`}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {list.length.toLocaleString('en-US')} {noun}{list.length === 1 ? '' : 's'}{town && ` in ${townById(town).name}`}
+          {unmapped.length > 0 && <span className="animate-in fade-in" title={`Planned but not on the map yet:\n${unmapped.join('\n')}`}> · {unmapped.length} not mapped yet</span>}
+        </span>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground" aria-label={`Sort: ${SORTS[sort]}`} />}>
             <ArrowUpDown className="size-3.5" />
@@ -105,7 +114,7 @@ export function TransformerList({ list, town, query, sort, compare, selected, se
           keep the same edges as the search box and the bar above, whether or not the list scrolls. */}
       <ScrollArea className="-mx-4 min-h-0 flex-1 border-t border-sidebar-border [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
         <ul aria-label="Transformer list" className="px-4 pt-2 pb-4">
-          {list.length === 0 && <li className="animate-in fade-in px-3 py-6 text-center text-[13px] text-muted-foreground">{query.trim() ? 'No transformers match this search.' : 'Not yet surveyed'}</li>}
+          {list.length === 0 && <li className="animate-in fade-in px-3 py-6 text-center text-[13px] text-muted-foreground">{query.trim() ? `No ${noun}s match this search.` : sites ? 'No sites chosen here yet' : 'Not yet surveyed'}</li>}
           {list.map((t, i) => {
             const active = selected.includes(t.id)
             // Selected neighbours join into one block: square off the corners where they meet.

@@ -1,14 +1,19 @@
 import { TOWNS } from './towns'
 import { BANDS, type Radius, type TownId } from './types'
 
+/** The rail's pages: every transformer, the Instrumentation Sites, or Reports (the map's change log). */
+export type Page = 'map' | 'sites' | 'reports'
+const PAGES: Page[] = ['map', 'sites', 'reports']
+
 export interface ViewState {
   town: TownId | null
   selected: string[]
   radius: Radius
   overlap: boolean
+  page: Page
 }
 
-export const DEFAULT_VIEW: ViewState = { town: null, selected: [], radius: 500, overlap: false }
+export const DEFAULT_VIEW: ViewState = { town: null, selected: [], radius: 500, overlap: false, page: 'map' }
 
 export function parseView(p: URLSearchParams): ViewState {
   const town = p.get('town')
@@ -20,11 +25,13 @@ export function parseView(p: URLSearchParams): ViewState {
     selected: overlap ? ids : ids.slice(0, 1),
     radius: (BANDS as readonly number[]).includes(r) ? (r as Radius) : 500,
     overlap,
+    page: PAGES.includes(p.get('v') as Page) ? (p.get('v') as Page) : 'map',
   }
 }
 
 export function serializeView(v: ViewState): string {
   const p = new URLSearchParams()
+  if (v.page !== 'map') p.set('v', v.page)
   if (v.town) p.set('town', v.town)
   if (v.selected.length) p.set('t', v.selected.join(','))
   if (v.radius !== 500) p.set('r', String(v.radius))

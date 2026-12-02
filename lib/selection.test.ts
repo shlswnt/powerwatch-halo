@@ -22,5 +22,5 @@ describe('selection transitions', () => {
   it('clicking away the last row in compare mode leaves compare mode too', () =>
     expect(openTransformer({ ...v, overlap: true, selected: ['a'] }, 'a')).toMatchObject({ overlap: false, selected: [] }))
   it('clearSelection resets selection and overlap but keeps town and radius', () =>
-    expect(clearSelection({ town: 'bo', selected: ['a'], radius: 300, overlap: true })).toEqual({ town: 'bo', selected: [], radius: 300, overlap: false }))
+    expect(clearSelection({ town: 'bo', selected: ['a'], radius: 300, overlap: true, page: 'sites' })).toEqual({ town: 'bo', selected: [], radius: 300, overlap: false, page: 'sites' }))
 })
