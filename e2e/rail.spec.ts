@@ -7,12 +7,8 @@ test('the sidebar has the mockup icon rail beside the transformer panel', async 
   await expect(rail.getByRole('img', { name: 'nLine' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Map' })).toHaveAttribute('data-active')
   for (const name of ['Instrumentation Sites', 'Reports']) {
-    const item = rail.getByRole('button', { name })
-    await expect(item).toHaveAttribute('aria-disabled', 'true')
-    await item.hover()
-    const tip = page.locator('[data-slot="tooltip-content"][data-open]')
-    await expect(tip).toHaveText(name) // just the name, still disabled
-    await expect(tip).not.toContainText('Coming soon')
+    await rail.getByRole('button', { name }).hover()
+    await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(name)
   }
   // The panel sits to the right of the rail.
   const panel = page.getByRole('heading', { name: 'PowerWatch Halo' })

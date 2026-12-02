@@ -1,3 +1,4 @@
+import type { LogEntry } from './changelog'
 import type { Meta, NearEntry, Transformer } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
@@ -8,6 +9,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const loadTransformers = () => getJson<Transformer[]>('/data/transformers.json')
 export const loadMeta = () => getJson<Meta>('/data/meta.json')
+export const loadChangelog = () => getJson<LogEntry[]>('/data/changelog.json')
 
 const nearCache = new Map<string, Promise<NearEntry[]>>()
 

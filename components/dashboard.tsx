@@ -6,6 +6,7 @@ import { Check, Link2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { AppSidebar, MobileSidebar } from '@/components/app-sidebar'
+import { ChangeLog } from '@/components/change-log'
 import { OverlapDetails } from '@/components/details/overlap'
 import { TransformerDetails } from '@/components/details/transformer'
 import { MAP_BUTTON, PANEL_SURFACE, SLIDE } from '@/components/map-chrome'
@@ -19,16 +20,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { compareStats, compareTint } from '@/lib/compare'
-import { loadMeta, loadNear, loadTransformers } from '@/lib/data'
+import type { LogEntry } from '@/lib/changelog'
+import { loadChangelog, loadMeta, loadNear, loadTransformers } from '@/lib/data'
+import { INSTRUMENT_IDS } from '@/lib/instrument'
 import { filterTransformers, nearbyIds, sortTransformers, stepInList, toCsv, type SortKey } from '@/lib/list'
 import { singleBands } from '@/lib/map-style'
 import { EMPTY_NOTES, addNote, clearNotes, markRead, type NoteInput } from '@/lib/notifications'
 import { clearSelection, openTransformer, toggleMember } from '@/lib/selection'
 import { loadSettings, safeStorage, saveSettings, type Settings } from '@/lib/settings'
 import type { Meta, NearEntry, TownId, Transformer } from '@/lib/types'
-import { dropUnknown, parseView, serializeView, type ViewState } from '@/lib/url-state'
+import { dropUnknown, parseView, serializeView, type Page, type ViewState } from '@/lib/url-state'
 
 /** Details card over the map's right edge: 384 px wide, 12 px from the edge. */
+
+/** The Instrumentation Sites page shows only the transformers we plan to instrument; the other pages show them all. */
+const inPool = (page: Page) => (t: Transformer) => page !== 'sites' || INSTRUMENT_IDS.has(t.id)
 
 const MapView = dynamic(() => import('@/components/map-view'), { ssr: false, loading: () => <div className="h-full w-full bg-muted" /> })
 
@@ -81,6 +87,11 @@ function DashboardBody() {
   const [meta, setMeta] = useState<Meta | null>(null)
   // Dashboard renders client-only (useSearchParams bails out of prerendering), so reading storage here can't mismatch.
   const [settings, setSettingsState] = useState<Settings>(() => loadSettings(safeStorage()))
+  // The Reports page's change log, fetched the first time it's opened.
+  const [changelog, setChangelog] = useState<LogEntry[] | null | 'error'>(null)
+  useEffect(() => {
+    if (view.page === 'reports' && changelog === null) loadChangelog().then(setChangelog, () => setChangelog('error'))
+  }, [view.page, changelog])
   const [nearById, setNearById] = useState<Record<string, NearEntry[]>>({})
   const [retry, setRetry] = useState(0)
   const [failedNear, setFailedNear] = useState<string[]>([])
@@ -127,7 +138,7 @@ function DashboardBody() {
     loadTransformers()
       .then((ts) => {
         setTransformers(ts)
-        const { view: clean, dropped } = dropUnknown(view, new Set(ts.map((t) => t.id)))
+        const { view: clean, dropped } = dropUnknown(view, new Set(ts.filter(inPool(view.page)).map((t) => t.id)))
         if (dropped) {
           const message = `${dropped} transformer${dropped === 1 ? '' : 's'} in this link ${dropped === 1 ? "wasn't" : "weren't"} found.`
           toast(message)
@@ -175,8 +186,10 @@ function DashboardBody() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey, retry, transformers])
 
-  const list = useMemo(() => (transformers ? sortTransformers(filterTransformers(transformers, view.town, query), sort) : []), [transformers, view.town, query, sort])
+  const pool = useMemo(() => (transformers ?? []).filter(inPool(view.page)), [transformers, view.page])
+  const list = useMemo(() => sortTransformers(filterTransformers(pool, view.town, query), sort), [pool, view.town, query, sort])
   const byId = useMemo(() => new Map((transformers ?? []).map((t) => [t.id, t])), [transformers])
+  const known = useMemo(() => new Set(byId.keys()), [byId])
   const selectedTs = view.selected.map((id) => byId.get(id)).filter((t): t is Transformer => !!t)
   const lists = useMemo(() => view.selected.map((id) => nearById[id]), [view.selected, nearById])
   const ready = lists.length > 0 && lists.every(Boolean)
@@ -206,8 +219,9 @@ function DashboardBody() {
     updateView((v) => ({ ...v, town, selected: [] }))
     cameraTo(town ? { kind: 'town', town } : { kind: 'country' })
   }
-  const home = () => {
-    updateView((v) => clearSelection({ ...v, town: null }))
+  // The rail's items: each opens its page from the top (no city or selection).
+  const home = (page: Page = 'map') => {
+    updateView((v) => clearSelection({ ...v, town: null, page }))
     setQuery('')
     cameraTo({ kind: 'country' })
     setOpenMobile(false)
@@ -221,7 +235,7 @@ function DashboardBody() {
     const url = URL.createObjectURL(new Blob([toCsv(list)], { type: 'text/csv' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `transformer-reach-${view.town ?? 'all-cities'}.csv`
+    a.download = `${view.page === 'sites' ? 'instrumentation-sites' : 'transformer-reach'}-${view.town ?? 'all-cities'}.csv`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -242,7 +256,7 @@ function DashboardBody() {
 
   const single = !view.overlap && selectedTs.length === 1 ? selectedTs[0] : null
   // Every other transformer within 500 m of the one being viewed, for "Compare with nearby".
-  const nearby = transformers && single ? nearbyIds(transformers, single) : []
+  const nearby = single ? nearbyIds(pool, single) : []
   const hasDetails = selectedTs.length > 0
   const shown = hasDetails && (isMobile ? sheetOpen : panelOpen)
 
@@ -268,24 +282,28 @@ function DashboardBody() {
   )
 
   const transformerList = transformers ? (
-    <TransformerList list={list} town={view.town} query={query} sort={sort} compare={view.overlap} selected={view.selected} settings={settings}
+    <TransformerList list={list} town={view.town} query={query} sort={sort} compare={view.overlap} selected={view.selected} settings={settings} sites={view.page === 'sites'}
       onQuery={setQuery} onSort={setSort}
       onClear={() => updateView(clearSelection)} onPick={showOne} onToggle={toggle} onCsv={downloadCsv} />
   ) : (
     <p className="p-2 text-sm text-muted-foreground">Loading transformers…</p>
   )
+  // Reports lists the map's changes instead; a change opens that transformer like a list row does.
+  const panel = view.page === 'reports'
+    ? <ChangeLog log={changelog} town={view.town} known={known} onPick={showOne} />
+    : transformerList
 
   return (
     <>
       <SidebarBridge setterRef={openMobileRef} />
       {isMobile
-        ? <MobileSidebar onHome={home} onSettings={() => setSettingsOpen(true)}>{transformerList}</MobileSidebar>
-        : <AppSidebar onHome={home} onSettings={() => setSettingsOpen(true)}>{transformerList}</AppSidebar>}
+        ? <MobileSidebar page={view.page} onPage={home} onSettings={() => setSettingsOpen(true)}>{panel}</MobileSidebar>
+        : <AppSidebar page={view.page} onPage={home} onSettings={() => setSettingsOpen(true)}>{panel}</AppSidebar>}
       {/* Corners nest evenly: the frame's 20 px radius is the 10 px radius of everything floating on the map plus the
           10 px it sits in from the edge. */}
       <SidebarInset className="@container/map min-h-0 overflow-hidden md:peer-data-[variant=inset]:ml-2 md:peer-data-[variant=inset]:rounded-[20px]">
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-[inherit]">
-          <MapView transformers={transformers ?? []} visible={list} settings={settings} view={view} tint={tint} camera={camera} loading={!transformers}
+          <MapView transformers={pool} visible={list} settings={settings} view={view} tint={tint} camera={camera} loading={!transformers}
             onPick={pick} onToggle={toggle} onTown={setTown} onIssue={notify} onFit={fit}
             leading={<SidebarTrigger className={`${MAP_BUTTON} shadow-sm`} />}
             controls={<NotificationsButton notes={notes} onOpen={() => setNotes(markRead)} onClear={() => setNotes(clearNotes)} onRetry={retryNear} />}

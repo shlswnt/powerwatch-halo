@@ -2,6 +2,7 @@
 
 import { FileText, Map as MapIcon, Settings, X, Zap } from 'lucide-react'
 import type { ReactNode } from 'react'
+import type { Page } from '@/lib/url-state'
 import { NlineMark } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,7 +14,9 @@ import { cn } from '@/lib/utils'
 interface Props {
   /** The transformer list (search, Sort, Compare, rows). */
   children: ReactNode
-  onHome: () => void
+  /** The page shown: its rail item is active and the panel is titled for it. */
+  page: Page
+  onPage: (page: Page) => void
   onSettings: () => void
 }
 
@@ -22,7 +25,7 @@ interface Props {
 const HEADER_ROW = 'h-[62px] pt-[18px]'
 const HEADER_ROW_PHONE = 'h-16 pt-0'
 const RAIL_BUTTON = 'size-11! justify-center rounded-lg p-0! text-muted-foreground group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:p-0! [&_svg]:size-5'
-const SOON = 'aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed'
+const TITLES: Record<Page, string> = { map: 'PowerWatch Halo', sites: 'Instrumentation Sites', reports: 'Reports' }
 
 /**
  * shadcn inset sidebar built like the nested-sidebar block (sidebar-09): an icon rail as in the
@@ -31,16 +34,16 @@ const SOON = 'aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed
  * travels onto the left one. The panel keeps a fixed width, so the slide never re-lays out the list. The lines use
  * the opaque --sidebar-border, so where they overlap when collapsed they still read as one line.
  */
-export function AppSidebar({ children, onHome, onSettings }: Props) {
+export function AppSidebar({ children, page, onPage, onSettings }: Props) {
   return (
     <Sidebar variant="inset" collapsible="icon"
       className="overflow-hidden p-0! group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+1px)]! *:data-[sidebar=sidebar]:flex-row *:data-[sidebar=sidebar]:border-r *:data-[sidebar=sidebar]:border-sidebar-border">
       <Sidebar collapsible="none" className="relative z-10 w-[calc(var(--sidebar-width-icon)+1px)]! shrink-0 border-r border-sidebar-border">
-        <RailNav onHome={onHome} onSettings={onSettings} />
+        <RailNav page={page} onPage={onPage} onSettings={onSettings} />
       </Sidebar>
       <Sidebar collapsible="none" data-testid="sidebar-panel"
         className="hidden w-[calc(var(--sidebar-width)-var(--sidebar-width-icon)-2px)] shrink-0 transition-[translate,visibility] duration-300 ease-out motion-reduce:transition-none md:flex group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:-translate-x-full">
-        <PanelBody>{children}</PanelBody>
+        <PanelBody page={page}>{children}</PanelBody>
       </Sidebar>
       <SidebarRail />
     </Sidebar>
@@ -48,24 +51,24 @@ export function AppSidebar({ children, onHome, onSettings }: Props) {
 }
 
 /** Phones: the sheet has the same icon rail down its left edge, beside the panel. */
-export function MobileSidebar({ children, onHome, onSettings }: Props) {
+export function MobileSidebar({ children, page, onPage, onSettings }: Props) {
   const { setOpenMobile } = useSidebar()
   return (
     <Sidebar variant="inset">
       <div className="flex h-full">
         <div className="w-[65px] shrink-0 border-r border-sidebar-border">
-          <RailNav onHome={onHome} onSettings={onSettings} phone />
+          <RailNav page={page} onPage={onPage} onSettings={onSettings} phone />
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <PanelBody onClose={() => setOpenMobile(false)}>{children}</PanelBody>
+          <PanelBody page={page} onClose={() => setOpenMobile(false)}>{children}</PanelBody>
         </div>
       </div>
     </Sidebar>
   )
 }
 
-/** The mockup's icon rail: logo, Map, coming-soon items, and Settings at the bottom. */
-function RailNav({ onHome, onSettings, phone = false }: Omit<Props, 'children'> & { phone?: boolean }) {
+/** The mockup's icon rail: logo, Map, Instrumentation Sites, Reports, and Settings at the bottom. */
+function RailNav({ page, onPage, onSettings, phone = false }: Omit<Props, 'children'> & { phone?: boolean }) {
   return (
     <nav aria-label="Main" className="flex h-full flex-col items-center pb-3">
       {/* Rows line up across rail, panel and map: logo, title and the map's 44 px buttons share the row 18–62 px
@@ -79,17 +82,17 @@ function RailNav({ onHome, onSettings, phone = false }: Omit<Props, 'children'> 
       </div>
       <SidebarMenu className="items-center gap-2 pt-4">
         <SidebarMenuItem>
-          <SidebarMenuButton isActive className={RAIL_BUTTON} tooltip={{ children: 'Map', hidden: false }} onClick={onHome}>
+          <SidebarMenuButton isActive={page === 'map'} className={RAIL_BUTTON} tooltip={{ children: 'Map', hidden: false }} onClick={() => onPage('map')}>
             <MapIcon /><span className="sr-only">Map</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>
-          <SidebarMenuButton aria-disabled className={`${RAIL_BUTTON} ${SOON}`} tooltip={{ children: 'Instrumentation Sites', hidden: false }}>
+          <SidebarMenuButton isActive={page === 'sites'} className={RAIL_BUTTON} tooltip={{ children: 'Instrumentation Sites', hidden: false }} onClick={() => onPage('sites')}>
             <Zap /><span className="sr-only">Instrumentation Sites</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>
-          <SidebarMenuButton aria-disabled className={`${RAIL_BUTTON} ${SOON}`} tooltip={{ children: 'Reports', hidden: false }}>
+          <SidebarMenuButton isActive={page === 'reports'} className={RAIL_BUTTON} tooltip={{ children: 'Reports', hidden: false }} onClick={() => onPage('reports')}>
             <FileText /><span className="sr-only">Reports</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -107,11 +110,12 @@ function RailNav({ onHome, onSettings, phone = false }: Omit<Props, 'children'> 
 
 /** With onClose (the phone sheet), the title row gets the same compact ✕ as the details pane, its icon on the 16 px
     content edge and a 44 px tap area. */
-function PanelBody({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+function PanelBody({ children, page, onClose }: { children: ReactNode; page: Page; onClose?: () => void }) {
   return (
     <>
       <SidebarHeader className={cn('shrink-0 flex-row items-center justify-between gap-2 border-b border-sidebar-border pb-0 pl-4', onClose ? `${HEADER_ROW_PHONE} pr-2` : `${HEADER_ROW} pr-4`)}>
-        <h1 className="text-[15px] font-semibold leading-tight tracking-tight">PowerWatch Halo</h1>
+        {/* Keyed so switching pages fades the new title in. */}
+        <h1 key={page} className="animate-in fade-in truncate text-[15px] font-semibold leading-tight tracking-tight duration-300">{TITLES[page]}</h1>
         {onClose && (
           <Button variant="ghost" size="icon" className="relative size-8 after:absolute after:-inset-1.5" aria-label="Close sidebar" onClick={onClose}><X /></Button>
         )}
